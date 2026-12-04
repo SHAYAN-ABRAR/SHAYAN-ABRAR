@@ -181,7 +181,8 @@
 </tr>
 <tr>
 <td align="center" colspan="2">
-  <img src="https://streak-stats.demolab.com/?user=SHAYAN-ABRAR&theme=transparent&hide_border=true&ring=32CD32&fire=32CD32&currStreakNum=ffffff&sideNums=ffffff&currStreakLabel=32CD32&sideLabels=32CD32&dates=c9d1d9" alt="GitHub Streak" />
+  <img src="https://streak-stats.demolab.com/?user=SHAYAN-ABRAR&theme=transparent&hide_border=true&ring=32CD32&fire=32CD32&currStreakNum=ffffff&sideNums=ffffff&currStreakLabel=32CD32&sideLabels=32CD32&dates=c9d1d9" alt="All-time GitHub contributions and streaks" />
+  <br /><sub>All-time contributions and streaks</sub>
 </td>
 </tr>
 </table>
@@ -202,7 +203,11 @@
 
 <br/>
 
-<h2 align="center">The city I built this year</h2>
+<h2 align="center">My contribution city</h2>
+
+<p align="center">
+  <sub>The city shows the date range on the card. The streak card above counts contributions since joining GitHub.</sub>
+</p>
 
 <p align="center">
   <a href="https://github.com/yoshi389111/github-profile-3d-contrib">
