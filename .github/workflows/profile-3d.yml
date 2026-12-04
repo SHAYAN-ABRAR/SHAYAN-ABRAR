@@ -11,6 +11,7 @@ on:
       - .github/workflows/profile-3d.yml
       - .github/profile-3d-settings.json
       - scripts/render-contribution-city.mjs
+      - scripts/render-studio-profile.mjs
 
 permissions:
   contents: write
@@ -21,7 +22,7 @@ concurrency:
 
 jobs:
   build:
-    name: Generate teal contribution city
+    name: Generate profile cards and contribution city
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -41,15 +42,21 @@ jobs:
           PROFILE_USERNAME: ${{ github.repository_owner }}
         run: node scripts/render-contribution-city.mjs "$PROFILE_USERNAME"
 
-      - name: Commit updated contribution city
+      - name: Build Studio-style profile cards
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROFILE_USERNAME: ${{ github.repository_owner }}
+        run: node scripts/render-studio-profile.mjs "$PROFILE_USERNAME"
+
+      - name: Commit updated profile cards
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add profile-3d-contrib/profile-city.svg profile-3d-contrib/profile-city-interactive.svg
+          git add profile-3d-contrib/profile-city.svg profile-3d-contrib/profile-city-interactive.svg assets/studio
           if git diff --cached --quiet; then
-            echo "Contribution city is already up to date."
+            echo "Profile cards and contribution city are already up to date."
             exit 0
           fi
-          git commit -m "Update contribution city"
+          git commit -m "Update profile cards and contribution city"
           git push
