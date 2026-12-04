@@ -210,7 +210,7 @@
 </p>
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/SHAYAN-ABRAR/SHAYAN-ABRAR/main/profile-3d-contrib/profile-city.svg" title="Open the city, then hover over a building to see its daily commits and contributions">
+  <a href="https://raw.githubusercontent.com/SHAYAN-ABRAR/SHAYAN-ABRAR/main/profile-3d-contrib/profile-city-interactive.svg" title="Open the city, then hover over a building to see its daily commits and contributions">
     <img src="./profile-3d-contrib/profile-city.svg" alt="Shayan Abrar's contribution city: a teal 3D skyline built from real GitHub activity" width="100%" />
   </a>
 </p>
