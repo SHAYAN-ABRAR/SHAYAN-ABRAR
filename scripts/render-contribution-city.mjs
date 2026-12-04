@@ -38,7 +38,7 @@ const calendar = extractCalendar(source).replace(
     if (!left) return building;
     const height = Number(left.match(/height="([\d.]+)"/)[1]);
     const scaleY = Number(left.match(/scale\([\d.]+ ([\d.]+)\)/)[1]);
-    const factor = 1.7;
+    const factor = 2.6;
     const top = (Number(y) - height * scaleY * (factor - 1)).toFixed(2);
     const tallerFaces = faces.replace(/<rect[^>]*class="cont-(?:left|right)-[1-4]"[^>]*>/g,
       (face) => face.replace(/height="([\d.]+)"/, (_, value) =>
@@ -150,7 +150,7 @@ const card = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" 
   <g clip-path="url(#card-clip)">
     <rect x="1" y="1" width="1278" height="418" rx="24" fill="url(#card-background)"/>
     <rect x="1" y="1" width="1278" height="418" rx="24" fill="url(#ambient-light)"/>
-    <g transform="translate(340 16) scale(0.73 0.43)">${calendar}</g>
+    <g transform="translate(310 -28) scale(0.77 0.48)">${calendar}</g>
     <text x="54" y="64" class="mono muted" font-size="17" letter-spacing="2.6">CONTRIBUTION CITY</text>
     <text x="50" y="143" class="primary" font-size="76" font-weight="700" letter-spacing="-2">${total}</text>
     <text x="54" y="177" class="muted" font-size="21">contributions in this period</text>
