@@ -202,11 +202,11 @@
 
 <br/>
 
-<h3 align="center">🌱 3D Contribution Calendar</h3>
+<h2 align="center">The city I built this year</h2>
 
 <p align="center">
   <a href="https://github.com/yoshi389111/github-profile-3d-contrib">
-    <img src="./profile-3d-contrib/profile-night-green.svg" alt="Shayan Abrar's 3D GitHub contribution calendar in night green" width="100%" />
+    <img src="./profile-3d-contrib/profile-city.svg" alt="Shayan Abrar's contribution city: a teal 3D skyline built from real GitHub activity" width="100%" />
   </a>
 </p>
 

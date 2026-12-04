@@ -1,0 +1,161 @@
+import { readFile, writeFile } from "node:fs/promises";
+
+const username = process.argv[2] || process.env.GITHUB_REPOSITORY_OWNER;
+const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+if (!username || !token) {
+  throw new Error("Provide a GitHub username and GITHUB_TOKEN or GH_TOKEN.");
+}
+
+const source = await readFile(
+  new URL("../profile-3d-contrib/profile-city-source.svg", import.meta.url),
+  "utf8",
+);
+
+// The pinned upstream generator emits the calendar as the first root group.
+// Keep its real daily geometry and discard the separate radar and pie charts.
+function extractCalendar(svg) {
+  const tags = /<\/?g(?=[\s>])[^>]*>/g;
+  let start;
+  let depth = 0;
+  for (const match of svg.matchAll(tags)) {
+    if (start === undefined) start = match.index;
+    depth += match[0].startsWith("</") ? -1 : 1;
+    if (depth === 0) {
+      const calendar = svg.slice(start, match.index + match[0].length);
+      if (!calendar.includes('class="cont-top-')) break;
+      return calendar;
+    }
+  }
+  throw new Error("Could not find the upstream contribution calendar.");
+}
+
+// Make the buildings taller without changing the position of their bases.
+// Both vertical faces grow by the same factor; quiet days remain flat tiles.
+const calendar = extractCalendar(source).replace(
+  /<g transform="translate\(([-\d.]+) ([-\d.]+)\)">([\s\S]*?)<\/g>/g,
+  (building, x, y, faces) => {
+    const left = faces.match(/<rect[^>]*class="cont-left-[1-4]"[^>]*>/)?.[0];
+    if (!left) return building;
+    const height = Number(left.match(/height="([\d.]+)"/)[1]);
+    const scaleY = Number(left.match(/scale\([\d.]+ ([\d.]+)\)/)[1]);
+    const factor = 1.7;
+    const top = (Number(y) - height * scaleY * (factor - 1)).toFixed(2);
+    const tallerFaces = faces.replace(/<rect[^>]*class="cont-(?:left|right)-[1-4]"[^>]*>/g,
+      (face) => face.replace(/height="([\d.]+)"/, (_, value) =>
+        `height="${(Number(value) * factor).toFixed(2)}"`));
+    return `<g transform="translate(${x} ${top})">${tallerFaces}</g>`;
+  },
+);
+const colors = source.match(/<style>([\s\S]*?)<\/style>/)?.[1];
+if (!colors) throw new Error("The upstream calendar has no color definitions.");
+
+// Read the stats from GitHub rather than estimating counts from bar heights.
+const response = await fetch("https://api.github.com/graphql", {
+  method: "POST",
+  headers: {
+    Authorization: `bearer ${token}`,
+    "Content-Type": "application/json",
+    "User-Agent": "github-contribution-city",
+  },
+  body: JSON.stringify({
+    query: `query($login: String!) {
+      user(login: $login) {
+        contributionsCollection {
+          startedAt
+          endedAt
+          contributionCalendar {
+            totalContributions
+            weeks {
+              contributionDays { date contributionCount }
+            }
+          }
+        }
+      }
+    }`,
+    variables: { login: username },
+  }),
+  signal: AbortSignal.timeout(30000),
+});
+if (!response.ok) {
+  throw new Error(`GitHub contribution stats request failed: HTTP ${response.status}.`);
+}
+const result = await response.json();
+if (result.errors?.length) {
+  throw new Error(result.errors.map(({ message }) => message).join("; "));
+}
+const collection = result.data?.user?.contributionsCollection;
+const stats = collection?.contributionCalendar;
+if (!stats) throw new Error(`No contribution calendar found for ${username}.`);
+
+const days = stats.weeks.flatMap(({ contributionDays }) => contributionDays);
+const activeDays = days.filter(({ contributionCount }) => contributionCount > 0).length;
+const busiestDay = Math.max(0, ...days.map(({ contributionCount }) => contributionCount));
+const total = new Intl.NumberFormat("en-US").format(stats.totalContributions);
+const compactTotal = new Intl.NumberFormat("en-US", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+}).format(stats.totalContributions);
+const formatDate = (date) =>
+  new Date(date).toLocaleDateString("en-US", {
+    month: "short",
+    day: "2-digit",
+    year: "numeric",
+    timeZone: "UTC",
+  }).toUpperCase();
+if (!days.length) throw new Error("GitHub returned an empty contribution calendar.");
+const period = `${formatDate(collection.startedAt)} — ${formatDate(collection.endedAt)}`;
+const escapeXml = (value) => String(value).replace(/[&<>"']/g, (char) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;",
+})[char]);
+const safeUsername = escapeXml(username);
+
+const card = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" viewBox="0 0 1280 420" role="img" aria-labelledby="city-title city-description">
+  <title id="city-title">${safeUsername}'s contribution city</title>
+  <desc id="city-description">${total} contributions in the last year, ${activeDays} active days, and ${busiestDay} contributions on the busiest day. Each building represents a day of real GitHub activity.</desc>
+  <metadata>City geometry generated by yoshi389111/github-profile-3d-contrib, MIT, copyright 2021 SATO, Yoshiyuki.</metadata>
+  <defs>
+    <linearGradient id="card-background" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#052c32"/>
+      <stop offset="0.55" stop-color="#034a48"/>
+      <stop offset="1" stop-color="#07665d"/>
+    </linearGradient>
+    <radialGradient id="ambient-light" cx="0.7" cy="0.1" r="0.85">
+      <stop stop-color="#52f1ce" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#52f1ce" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="card-border" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#60d4bd" stop-opacity="0.75"/>
+      <stop offset="0.5" stop-color="#37b5a5" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#2c7d7c" stop-opacity="0.8"/>
+    </linearGradient>
+    <clipPath id="card-clip"><rect x="1" y="1" width="1278" height="418" rx="24"/></clipPath>
+  </defs>
+  <style>
+    ${colors}
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .mono { font-family: "Cascadia Code", Consolas, "Liberation Mono", monospace; }
+    .primary { fill: #edfff9; }
+    .muted { fill: #b1dcd2; }
+    .quiet { fill: #7fb9af; }
+  </style>
+  <g clip-path="url(#card-clip)">
+    <rect x="1" y="1" width="1278" height="418" rx="24" fill="url(#card-background)"/>
+    <rect x="1" y="1" width="1278" height="418" rx="24" fill="url(#ambient-light)"/>
+    <g transform="translate(340 16) scale(0.73 0.43)">${calendar}</g>
+    <text x="54" y="64" class="mono muted" font-size="17" letter-spacing="2.6">CONTRIBUTION CITY</text>
+    <text x="50" y="143" class="primary" font-size="76" font-weight="700" letter-spacing="-2">${compactTotal}</text>
+    <text x="54" y="177" class="muted" font-size="21">contributions in the last year</text>
+    <path d="M54 201H314" stroke="#9cf5df" stroke-opacity="0.22"/>
+    <text x="54" y="239" font-size="22"><tspan class="primary" font-weight="600">${activeDays}</tspan><tspan class="muted"> active days</tspan></text>
+    <text x="54" y="274" font-size="22"><tspan class="muted">Busiest day: </tspan><tspan class="primary" font-weight="600">${busiestDay}</tspan></text>
+    <circle cx="58" cy="348" r="4" fill="#85f5d9"/>
+    <text x="73" y="353" class="mono muted" font-size="16">@${safeUsername}</text>
+    <text x="54" y="383" class="quiet" font-size="14">3D view · github-profile-3d-contrib</text>
+    <text x="1226" y="388" text-anchor="end" class="mono quiet" font-size="13" letter-spacing="1">${period}</text>
+  </g>
+  <rect x="1" y="1" width="1278" height="418" rx="24" fill="none" stroke="url(#card-border)" stroke-width="2"/>
+</svg>
+`;
+
+await writeFile(new URL("../profile-3d-contrib/profile-city.svg", import.meta.url), card);
+console.log(`Built contribution city for ${username}: ${total} contributions, ${activeDays} active days.`);
