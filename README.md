@@ -145,7 +145,7 @@
 </p>
 
 <p align="center">
-  <img src="https://streak-stats.demolab.com/?user=SHAYAN-ABRAR&amp;theme=default&amp;hide_border=false&amp;border_radius=22&amp;stroke=30363d&amp;border=30363d&amp;background=0d1117&amp;ring=58a6ff&amp;fire=58a6ff&amp;currStreakNum=e6edf3&amp;sideNums=e6edf3&amp;currStreakLabel=58a6ff&amp;sideLabels=8b949e&amp;dates=8b949e&amp;card_width=1280&amp;card_height=220" alt="All-time GitHub contributions and consecutive streaks" width="100%" />
+  <img src="https://streak-stats.demolab.com/?user=SHAYAN-ABRAR&amp;theme=default&amp;hide_border=false&amp;border_radius=22&amp;stroke=30363d&amp;border=30363d&amp;background=0d1117&amp;ring=58a6ff&amp;fire=58a6ff&amp;currStreakNum=e6edf3&amp;sideNums=e6edf3&amp;currStreakLabel=58a6ff&amp;sideLabels=8b949e&amp;dates=8b949e&amp;card_width=1280&amp;card_height=220&amp;disable_animations=true" alt="All-time GitHub contributions and consecutive streaks" width="100%" />
   <br /><sub>All-time contributions and streaks since joining GitHub.</sub>
 </p>
 
