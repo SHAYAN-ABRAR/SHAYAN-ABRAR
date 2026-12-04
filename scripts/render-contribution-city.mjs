@@ -49,16 +49,30 @@ const calendar = extractCalendar(source).replace(
 const colors = source.match(/<style>([\s\S]*?)<\/style>/)?.[1];
 if (!colors) throw new Error("The upstream calendar has no color definitions.");
 
+async function queryGitHub(query) {
+  const response = await fetch("https://api.github.com/graphql", {
+    method: "POST",
+    headers: {
+      Authorization: `bearer ${token}`,
+      "Content-Type": "application/json",
+      "User-Agent": "github-contribution-city",
+    },
+    body: JSON.stringify({ query, variables: { login: username } }),
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!response.ok) {
+    throw new Error(`GitHub contribution stats request failed: HTTP ${response.status}.`);
+  }
+  const result = await response.json();
+  if (result.errors?.length) {
+    throw new Error(result.errors.map(({ message }) => message).join("; "));
+  }
+  if (!result.data?.user) throw new Error(`No GitHub user found for ${username}.`);
+  return result.data.user;
+}
+
 // Read the stats from GitHub rather than estimating counts from bar heights.
-const response = await fetch("https://api.github.com/graphql", {
-  method: "POST",
-  headers: {
-    Authorization: `bearer ${token}`,
-    "Content-Type": "application/json",
-    "User-Agent": "github-contribution-city",
-  },
-  body: JSON.stringify({
-    query: `query($login: String!) {
+const user = await queryGitHub(`query($login: String!) {
       user(login: $login) {
         contributionsCollection {
           startedAt
@@ -71,19 +85,8 @@ const response = await fetch("https://api.github.com/graphql", {
           }
         }
       }
-    }`,
-    variables: { login: username },
-  }),
-  signal: AbortSignal.timeout(30000),
-});
-if (!response.ok) {
-  throw new Error(`GitHub contribution stats request failed: HTTP ${response.status}.`);
-}
-const result = await response.json();
-if (result.errors?.length) {
-  throw new Error(result.errors.map(({ message }) => message).join("; "));
-}
-const collection = result.data?.user?.contributionsCollection;
+    }`);
+const collection = user.contributionsCollection;
 const stats = collection?.contributionCalendar;
 if (!stats) throw new Error(`No contribution calendar found for ${username}.`);
 
@@ -91,6 +94,9 @@ const days = stats.weeks.flatMap(({ contributionDays }) => contributionDays);
 if (!days.length) throw new Error("GitHub returned an empty contribution calendar.");
 if (days.some(({ contributionCount }) => !Number.isSafeInteger(contributionCount) || contributionCount < 0)) {
   throw new Error("GitHub returned an invalid daily contribution count.");
+}
+if (days.some(({ date }) => !/^\d{4}-\d{2}-\d{2}$/.test(date))) {
+  throw new Error("GitHub returned an invalid contribution date.");
 }
 const dailyTotal = days.reduce((sum, { contributionCount }) => sum + contributionCount, 0);
 const activeDays = days.filter(({ contributionCount }) => contributionCount > 0).length;
@@ -103,6 +109,34 @@ if (dailyTotal !== stats.totalContributions) {
 }
 if (sourceTotal !== dailyTotal || sourceDays !== days.length || sourceActiveDays !== activeDays) {
   throw new Error("The city geometry and contribution stats do not match. Rerun the workflow to refresh both.");
+}
+const sourcePeriod = source.match(/(\d{4}-\d{2}-\d{2}) \/ (\d{4}-\d{2}-\d{2})/);
+if (!sourcePeriod || sourcePeriod[1] !== days[0].date || sourcePeriod[2] !== days.at(-1).date) {
+  throw new Error("The city and hover labels cover different dates. Rerun the workflow to refresh both.");
+}
+
+// Fetch real commit totals separately: contribution counts also include PRs,
+// issues, reviews, and other activity. Batch days without listing repositories.
+const dailyCommits = new Map(days.map(({ date }) => [date, { count: 0, restricted: false }]));
+const contributedDays = days.filter(({ contributionCount }) => contributionCount > 0);
+for (let offset = 0; offset < contributedDays.length; offset += 25) {
+  const batch = contributedDays.slice(offset, offset + 25);
+  const fields = batch.map(({ date }, index) => `
+    day${index}: contributionsCollection(from: "${date}T00:00:00Z", to: "${date}T23:59:59Z") {
+      totalCommitContributions
+      hasAnyRestrictedContributions
+    }`).join("\n");
+  const commits = await queryGitHub(`query($login: String!) { user(login: $login) { ${fields} } }`);
+  batch.forEach(({ date, contributionCount }, index) => {
+    const count = commits[`day${index}`]?.totalCommitContributions;
+    if (!Number.isSafeInteger(count) || count < 0 || count > contributionCount) {
+      throw new Error(`The daily commit count does not match the calendar for ${date}.`);
+    }
+    dailyCommits.set(date, {
+      count,
+      restricted: commits[`day${index}`].hasAnyRestrictedContributions,
+    });
+  });
 }
 const total = new Intl.NumberFormat("en-US").format(dailyTotal);
 const formatDate = (date) =>
@@ -118,7 +152,25 @@ const escapeXml = (value) => String(value).replace(/[&<>"']/g, (char) => ({
 })[char]);
 const safeUsername = escapeXml(username);
 
-const card = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="city-title city-description">
+let labeledDays = 0;
+const interactiveCalendar = calendar.replace(
+  /<g transform="translate\(([-\d.]+) ([-\d.]+)\)">([\s\S]*?)<\/g>/g,
+  (building, x, y, faces) => {
+    const day = days[labeledDays++];
+    if (!day) throw new Error("A city building has no matching contribution day.");
+    const commits = dailyCommits.get(day.date);
+    const commitLabel = `${commits.count}${commits.restricted ? " visible" : ""} commit${commits.count === 1 ? "" : "s"}`;
+    const contributionLabel = `${day.contributionCount} contribution${day.contributionCount === 1 ? "" : "s"}`;
+    const label = escapeXml(`${formatDate(day.date)} · ${commitLabel} · ${contributionLabel}`);
+    // Counteract the scene transform to display a stable readout in the header.
+    const readoutX = ((660 - 32) / 0.98 - Number(x)).toFixed(4);
+    const readoutY = ((193 - 132) / 0.55 - Number(y)).toFixed(4);
+    return `<g id="day-${day.date}" class="contribution-day" transform="translate(${x} ${y})" data-date="${day.date}" data-commits="${commits.count}" data-contributions="${day.contributionCount}" tabindex="0" role="img" aria-label="${label}"><title>${label}</title>${faces}<g class="day-readout" transform="translate(${readoutX} ${readoutY}) scale(${1 / 0.98} ${1 / 0.55})" pointer-events="none" aria-hidden="true"><rect x="-12" y="-23" width="588" height="36" rx="8" fill="#0a2c36" stroke="#78ccbd" stroke-opacity="0.6"/><text x="0" y="0" class="primary" font-size="16">${label}</text></g></g>`;
+  },
+);
+if (labeledDays !== days.length) throw new Error("Some contribution days have no hover label.");
+
+const card = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" style="max-width:100%;height:auto" role="group" aria-labelledby="city-title city-description">
   <title id="city-title">${safeUsername}'s contribution city</title>
   <desc id="city-description">${total} contributions during ${period}, ${activeDays} active days, and ${busiestDay} contributions on the busiest day. Each building represents a day of real GitHub activity.</desc>
   <metadata>City geometry generated by yoshi389111/github-profile-3d-contrib, MIT, copyright 2021 SATO, Yoshiyuki.</metadata>
@@ -151,11 +203,18 @@ const card = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" 
     .quiet { fill: #7fb9af; }
     .cont-top-0 { stroke: #8dc6c9; stroke-width: 0.65; stroke-opacity: 0.55; }
     .cont-left-0, .cont-right-0 { stroke: #56888d; stroke-width: 0.45; stroke-opacity: 0.35; }
+    .contribution-day { cursor: help; outline: none; }
+    .day-readout { display: none; pointer-events: none; }
+    .contribution-day:hover > .day-readout { display: inline; }
+    svg:not(:has(.contribution-day:hover)) .contribution-day:focus > .day-readout { display: inline; }
+    .contribution-day:hover > rect { stroke: #d2fff2; stroke-width: 1; stroke-opacity: 1; }
+    svg:not(:has(.contribution-day:hover)) .contribution-day:focus > rect { stroke: #d2fff2; stroke-width: 1; stroke-opacity: 1; }
   </style>
   <g clip-path="url(#card-clip)">
     <rect x="1" y="1" width="1278" height="638" rx="24" fill="url(#card-background)"/>
     <rect x="1" y="1" width="1278" height="638" rx="24" fill="url(#ambient-light)"/>
-    <g transform="translate(32 132) scale(0.98 0.55)" filter="url(#city-depth)">${calendar}</g>
+    <text x="660" y="193" class="quiet" font-size="14">Hover a building for its date, commits and contributions</text>
+    <g transform="translate(32 132) scale(0.98 0.55)" filter="url(#city-depth)">${interactiveCalendar}</g>
     <text x="54" y="53" class="mono muted" font-size="17" letter-spacing="2.6">CONTRIBUTION CITY</text>
     <text x="50" y="131" class="primary" font-size="76" font-weight="700" letter-spacing="-2">${total}</text>
     <text x="54" y="167" class="muted" font-size="21">contributions in this period</text>
